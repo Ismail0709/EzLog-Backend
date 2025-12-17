@@ -1,0 +1,6 @@
+@LogConsoleBackend_HostAddress = http://localhost:5296
+
+GET {{LogConsoleBackend_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
