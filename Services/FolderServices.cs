@@ -21,7 +21,7 @@ public class FolderService : IFolderService
         }
 
 
-        public void LoadFolderStructure()
+        public FolderNode GetFolderStructure()
         {
             var rootPaths = _configuration.GetSection("FileSystemSettings:RootPaths").Get<string[]>() ?? Array.Empty<string>();
 
@@ -47,12 +47,19 @@ public class FolderService : IFolderService
                 {
                     var dirInfo = new DirectoryInfo(path);
 
+                    string displayName = dirInfo.Name;
+
+                    if(dirInfo.Parent != null)
+                    {
+                        displayName = $"{dirInfo.Name} ({dirInfo.Parent.Name})";
+                    }
+
                     var rootNode = new FolderNode
                     {
-                        Name = dirInfo.Name,
-                        FullPath = path,
+                        Name = displayName,
+                        FullPath = dirInfo.FullName,
                         isFile = false,
-                        Children = GetFileSystemEntries(path)
+                        Children = GetFileSystemEntries(dirInfo.FullName)
                     };
 
                     virtualMasterNode.Children.Add(rootNode);
@@ -67,6 +74,7 @@ public class FolderService : IFolderService
             _folderState.isInitialized = true;
 
             _logger.LogInformation("Multi-folder scan completed.");
+            return virtualMasterNode;
         }
 
         private List<FolderNode> GetFileSystemEntries(string path)

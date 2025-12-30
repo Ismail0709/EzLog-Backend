@@ -10,6 +10,7 @@ namespace FolderApi.Services
 
     public interface IFolderService
     {
-        public void LoadFolderStructure();
+        // public void LoadFolderStructure();
+        FolderNode GetFolderStructure();
     }
 }

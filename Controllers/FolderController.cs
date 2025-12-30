@@ -18,12 +18,14 @@ namespace FolderApi.Controllers
 
     public class FolderController: ControllerBase
     {
+        private readonly IFolderService _folderService;
         private readonly FolderState _folderState;
         private readonly IConfiguration _configuration;
         private readonly ILogParsingService _logParsingService;
 
-        public FolderController(FolderState folderState, IConfiguration configuration, ILogParsingService logParsingService)
+        public FolderController(IFolderService folderService, FolderState folderState, IConfiguration configuration, ILogParsingService logParsingService)
         {
+            _folderService = folderService;
             _folderState = folderState;
             _configuration = configuration;
             _logParsingService = logParsingService;
@@ -32,23 +34,38 @@ namespace FolderApi.Controllers
         [HttpGet]
         public IActionResult getTree()
         {
-            if (!_folderState.isInitialized)
+            // if (!_folderState.isInitialized)
+            // {
+            //     return StatusCode(503, "Server is initializing! Please Wait ");
+            // }
+            // if(_folderState.RootNode == null)
+            // {
+            //     return NotFound("Root folder cannot be located");
+            // }
+            // return Ok(_folderState.RootNode);
+
+
+            try
             {
-                return StatusCode(503, "Server is initializing! Please Wait ");
+                var tree = _folderService.GetFolderStructure();
+                return Ok(tree);
+                
             }
-            if(_folderState.RootNode == null)
+            catch (Exception ex)
             {
-                return NotFound("Root folder cannot be located");
+                
+                return StatusCode(500, $"Error Scanning folders:  {ex.Message}");
             }
-            return Ok(_folderState.RootNode);
         }
 
         [HttpGet("file")]
         public async Task<IActionResult> GetFileContent(
             [FromQuery] string path, 
             [FromQuery] int page = 1, 
-            [FromQuery] int pageSize = 50, 
+            [FromQuery] int pageSize = 50,
+            [FromQuery] bool tail = false,
             [EnumeratorCancellation] CancellationToken ct = default)
+            
         {
 
             int skip = (page - 1) * pageSize;
@@ -68,9 +85,59 @@ namespace FolderApi.Controllers
                 using var fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 
                 var logs = new List<LogEntry>();
-                await foreach (var log in _logParsingService.ParseLogStreamAsync(fileStream, ct, skip, pageSize))
+                // ******** This is for non tail logic ********
+                // await foreach (var log in _logParsingService.ParseLogStreamAsync(fileStream, ct, skip, pageSize))
+                // {
+                //     logs.Add(log);
+                // }
+
+                // return Ok(logs);
+
+                if (tail)
                 {
-                    logs.Add(log);
+                    long avgLogSize = 1024;
+                    int bufferMultiplier = 2; // Read 2x what we think we need to be safe
+
+                    long bytesNeeded = page * pageSize * avgLogSize * bufferMultiplier;
+
+                    long bytesToRead = Math.Max(bytesNeeded, 100 * 1024);
+
+                    long startPosition = Math.Max(0, fileStream.Length - bytesToRead);
+                    fileStream.Seek(startPosition, SeekOrigin.Begin);
+
+                    await foreach (var log in _logParsingService.ParseLogStreamAsync(fileStream, default, 0, int.MaxValue))
+                    {
+                        logs.Add(log);
+                    }
+
+                    int skipFromEnd = (page - 1) * pageSize;
+
+                    if(logs.Count() > skipFromEnd)
+                    {
+                        logs = logs.SkipLast(skipFromEnd).TakeLast(pageSize).Reverse().ToList();
+                    }
+                    else
+                    {
+                        logs.Clear();
+                    }
+
+                }
+                else 
+                {
+                    int skipCount = (page - 1) * pageSize;
+                    int currentCount = 0;
+
+                    await foreach (var log in _logParsingService.ParseLogStreamAsync(fileStream, default, 0, int.MaxValue))
+                    {
+                        if (currentCount < skipCount)
+                        {
+                            currentCount++;
+                            continue;
+                        }
+                        logs.Add(log);
+                        if (logs.Count >= pageSize) break;
+                        currentCount++;
+                    }
                 }
 
                 return Ok(logs);

@@ -22,7 +22,7 @@ namespace FolderApi.Services
 
             return Task.Run(()=>
             {
-                _folderService.LoadFolderStructure();
+                _folderService.GetFolderStructure();
             }, stoppingToken);
         }
     }
